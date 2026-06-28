@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>俗頭養成記</title>
+    <!-- 引入 Tailwind CSS 用於快速佈局 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 石頭小範圍隨機/浮動移動的動畫 */
+        @keyframes stoneFloat {
+            0%, 100% { transform: translateY(-0px) translateX(0px) rotate(0deg); }
+            25% { transform: translateY(-4px) translateX(2px) rotate(1deg); }
+            50% { transform: translateY(1px) translateX(-2px) rotate(-1deg); }
+            75% { transform: translateY(-2px) translateX(-1px) rotate(0.5deg); }
+        }
+        .animate-stone {
+            animation: stoneFloat 4.5s ease-in-out infinite;
+        }
+
+        /* 硬實石頭點擊碰撞/放大1.1倍後縮回的原生動畫 */
+        @keyframes rockBounce {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+        .animate-pop-active {
+            animation: rockBounce 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) !important;
+        }
+
+        /* ==========================================
+           【自訂設定：背景圖片的大小與呈現方式】
+           你可以在這裡自由調整自訂背景的尺寸與重複：
+             - background-size: cover (填滿且維持比例)
+             - background-size: contain (完整呈現不裁切，保留原圖尺寸)
+             - background-size: 100% 100% (不顧比例，強制拉伸填滿)
+             - 亦可直接給定像素大小，例如：background-size: 300px 400px;
+           ========================================== */
+        .bg-custom-config {
+            background-size: cover;      /* 在這裡設定你的背景圖片大小 */
+            background-repeat: no-repeat; /* 預設不重複 */
+            background-position: center;  /* 圖片置中 */
+        }
+
+        /* ==========================================
+           【修改石頭的大小】
+           如果你想要調整石頭尺寸，可以直接在下方修改寬（width）和高（height）！
+           ========================================== */
+        .stone-size {
+            width: 230px;  /* 目前設定為 230px，你可以自由調大或縮小 */
+            height: 230px; /* 建議寬高設定相同，保持石頭完美比例 */
+        }
+
+        /* 確保自訂的 100px 按鈕尺寸精確生效 */
+        .w-100 { width: 100px; }
+        .h-100 { height: 100px; }
+    </style>
+</head>
+<body class="bg-gray-100 flex flex-col items-center justify-center min-h-screen font-sans select-none">
+
+    <!-- 遊戲主容器（模擬手機網頁版面，寬高採用 500x720，外框顯現，有實體邊框與卡片陰影） -->
+    <div class="w-[500px] h-[720px] bg-white rounded-3xl shadow-2xl overflow-hidden flex flex-col justify-between p-4 relative border-4 border-gray-200">
+        
+        <!-- ==================== CANVAS 遊戲開頭畫面圖層 ==================== -->
+        <div id="openingScreen" class="absolute inset-0 z-50 transition-opacity duration-500 ease-in-out">
+            <canvas id="openingCanvas" width="500" height="720" class="w-full h-full cursor-pointer"></canvas>
+        </div>
+
+        <!-- 上方按鈕區：品種、餵食、飲水 -->
+        <div class="flex justify-between items-center px-2 pt-2">
+            <!-- 品種按鈕 -->
+            <button onclick="toggleMenu('breedMenu')" class="flex flex-col items-center focus:outline-none group">
+                <div class="w-100 h-100 flex items-center justify-center group-active:scale-95 transition-transform relative">
+                    <img src="img/btn_breed.png" onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');" class="w-100 h-100 object-contain z-10">
+                    <span class="text-4xl hidden">🪨</span>
+                </div>
+            </button>
+
+            <!-- 餵食按鈕 -->
+            <button onclick="handleInteraction('feed')" class="flex flex-col items-center focus:outline-none group">
+                <div class="w-100 h-100 flex items-center justify-center group-active:scale-95 transition-transform relative">
+                    <img src="img/btn_feed.png" onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');" class="w-100 h-100 object-contain z-10">
+                    <span class="text-4xl hidden">🥣</span>
+                </div>
+            </button>
+
+            <!-- 飲水按鈕 -->
+            <button onclick="handleInteraction('water')" class="flex flex-col items-center focus:outline-none group">
+                <div class="w-100 h-100 flex items-center justify-center group-active:scale-95 transition-transform relative">
+                    <img src="img/btn_water.png" onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');" class="w-100 h-100 object-contain z-10">
+                    <span class="text-4xl hidden">💧</span>
+                </div>
+            </button>
+        </div>
+
+        <!-- 中央主要飼養畫面（背景已移除任何漸層色與純色，設定為完全 bg-transparent，僅顯示自訂背景圖，且內框消失） -->
+        <div id="gameBackground" class="flex-1 my-4 rounded-2xl bg-transparent relative flex flex-col items-center justify-center overflow-hidden transition-all duration-500">
+            
+            <!-- 專屬背景圖片層：採用 .bg-custom-config 類別，方便自訂圖片呈現大小與重複方式 -->
+            <div id="bgImageLayer" class="absolute inset-0 bg-custom-config transition-opacity duration-500 opacity-0 pointer-events-none z-0"></div>
+
+            <!-- 離家出走提示面板 -->
+            <div id="runawayOverlay" class="hidden absolute inset-0 bg-black/50 backdrop-blur-xs flex flex-col items-center justify-center p-6 text-center z-40">
+                <div class="bg-white rounded-3xl p-6 shadow-2xl border-2 border-red-400 max-w-[85%] scale-100 transition-transform">
+                    <span class="text-5xl mb-3 block">💨🪨</span>
+                    <h2 class="text-lg font-black text-red-600 mb-2">石頭離開了！</h2>
+                    <p class="text-xs text-gray-500 mb-4 leading-relaxed">飽食度與飲水度都歸零了，石頭覺得被冷落了，默默收拾行李離家出走了... 😢</p>
+                    <p class="text-xs font-black text-sky-600 animate-pulse bg-sky-50 py-2 rounded-xl border border-sky-100">👉 請點擊左上角 重新養一隻新石頭！</p>
+                </div>
+            </div>
+
+            <!-- ==================== 主畫面直接猜拳控制面板 ==================== -->
+            <div id="mainPlayRpsPanel" class="hidden absolute bottom-4 left-4 right-4 bg-white/70 backdrop-blur-md rounded-2xl p-3 z-30 flex flex-col items-center shadow-md border border-white/50 animate-pop-active">
+                <div class="flex justify-between w-full text-xs font-bold text-gray-700 mb-2 px-1">
+                    <div>玩家: <span id="rpsPlayerScore" class="text-green-600 text-sm">0</span>/2</div>
+                    <div id="rpsStatus" class="text-[10px] text-gray-600 max-w-[150px] truncate text-center">三戰兩勝！請出拳</div>
+                    <div>石頭: <span id="rpsStoneScore" class="text-red-600 text-sm">0</span>/2</div>
+                </div>
+                <!-- 玩家出拳選項 -->
+                <div id="rpsChoices" class="flex gap-2 w-full justify-around">
+                    <button onclick="playRPS('✊')" class="flex-1 py-1.5 bg-white/80 hover:bg-sky-50 active:scale-95 rounded-xl text-lg flex items-center justify-center border border-slate-200 transition-all cursor-pointer">
+                        ✊
+                    </button>
+                    <button onclick="playRPS('✌️')" class="flex-1 py-1.5 bg-white/80 hover:bg-sky-50 active:scale-95 rounded-xl text-lg flex items-center justify-center border border-slate-200 transition-all cursor-pointer">
+                        ✌️
+                    </button>
+                    <button onclick="playRPS('✋')" class="flex-1 py-1.5 bg-white/80 hover:bg-sky-50 active:scale-95 rounded-xl text-lg flex items-center justify-center border border-slate-200 transition-all cursor-pointer">
+                        ✋
+                    </button>
+                </div>
+                <!-- 結算結果與重新開始 -->
+                <div id="rpsResultArea" class="hidden w-full flex items-center justify-between gap-2">
+                    <span id="rpsFinalWording" class="text-xs font-black text-green-600 truncate flex-1"></span>
+                    <button onclick="resetRPS()" class="px-3 py-1.5 bg-sky-500 hover:bg-sky-600 text-white font-bold rounded-xl active:scale-95 transition-all text-[10px] shrink-0 cursor-pointer">
+                        再一局
+                    </button>
+                </div>
+            </div>
+
+            <!-- 數據與狀態顯示 -->
+            <div class="absolute top-3 left-4 right-4 flex justify-between items-center text-xs font-bold text-gray-700 pointer-events-none z-30">
+                <div class="bg-white/80 backdrop-blur-xs px-3 py-1 rounded-full shadow-xs flex items-center gap-1 border border-white/50">
+                    <span>🍖 飽食:</span>
+                    <span id="hungerDisplay">100</span>%
+                </div>
+                <div class="bg-white/80 backdrop-blur-xs px-3 py-1 rounded-full shadow-xs flex items-center gap-1 border border-white/50">
+                    <span>💧 飲水:</span>
+                    <span id="thirstDisplay">100</span>%
+                </div>
+            </div>
+
+            <!-- 石頭本體容器（帶有浮動動畫與自訂底座位移） -->
+            <div id="stoneContainer" class="absolute bottom-8 animate-stone flex flex-col items-center justify-center cursor-pointer" onclick="handleInteraction('pat', event)">
+                
+                <!-- 裝飾品插槽 -->
+                <div id="accessorySlot" class="absolute left-1/2 -translate-x-1/2 z-30 transition-all duration-300 transform scale-0 w-16 h-16 flex items-center justify-center">
+                    <img id="accessoryImage" src="img/acc_none.png" 
+                         onload="this.style.display='block'; document.getElementById('accessoryFallback').style.display='none';"
+                         onerror="this.style.display='none'; document.getElementById('accessoryFallback').style.display='block';"
+                         class="w-full h-full object-contain">
+                    <span id="accessoryFallback" class="text-3xl" style="display: none;">👑</span>
+                </div>
+
+                <!-- 讚手勢插槽 -->
+                <div id="likeSlot" class="hidden absolute -right-12 top-6 z-20 w-12 h-12 flex items-center justify-center">
+                    <img id="likeImage" src="img/like.png" 
+                         onload="this.style.display='block'; document.getElementById('likeFallback').style.display='none';"
+                         onerror="this.style.display='none'; document.getElementById('likeFallback').style.display='block';"
+                         class="w-full h-full object-contain animate-bounce">
+                    <span id="likeFallback" class="text-3xl animate-bounce" style="display: none;">👍</span>
+                </div>
+
+                <!-- 石頭猜拳出拳插槽 (顯示在石頭右邊) -->
+                <div id="rpsChoiceSlot" class="hidden absolute -right-16 top-6 z-20 w-16 h-16 flex items-center justify-center">
+                    <img id="rpsChoiceImage" src="" 
+                         onload="this.style.display='block'; document.getElementById('rpsChoiceFallback').style.display='none';"
+                         onerror="this.style.display='none'; document.getElementById('rpsChoiceFallback').style.display='block';"
+                         class="w-full h-full object-contain animate-bounce">
+                    <span id="rpsChoiceFallback" class="text-4xl animate-bounce" style="display: none;">✊</span>
+                </div>
+
+                <!-- 石頭視覺外觀容器（Class 改為 .stone-size，尺寸集中於 CSS 管理） -->
+                <div class="stone-size flex items-center justify-center relative">
+                    <!-- 自訂圖片（載入成功顯示自己，隱藏備用石頭；失敗則相反） -->
+                    <img id="stoneImage" src="img/stone_xiaosu.png" 
+                         onload="this.style.display='block'; if(document.getElementById('stoneFallback')) document.getElementById('stoneFallback').style.display='none';"
+                         onerror="this.style.display='none'; if(document.getElementById('stoneFallback')) document.getElementById('stoneFallback').style.display='flex';"
+                         class="max-w-full max-h-full object-contain z-10 transition-all duration-300">
+                    
+                    <!-- 補回精美 CSS 備用石頭，防破圖防當機 -->
+                    <div id="stoneFallback" style="display: none;" class="w-32 h-24 bg-stone-400 rounded-[50%_45%_40%_50%] border-4 border-stone-500 shadow-md flex items-center justify-center relative transition-all duration-300">
+                        <div id="eyes" class="flex space-x-4">
+                            <div class="w-5 h-5 bg-white rounded-full flex items-center justify-center border border-black"><div class="w-2 h-2 bg-black rounded-full"></div></div>
+                            <div class="w-5 h-5 bg-white rounded-full flex items-center justify-center border border-black"><div class="w-2 h-2 bg-black rounded-full"></div></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 石頭名字標籤（保持最完美的 -20px 緊貼間距） -->
+                <span id="stoneName" class="mt-[-20px] bg-stone-700/80 text-white text-xs px-3 py-0.5 rounded-full font-bold shadow-sm z-30">小俗</span>
+            </div>
+
+            <!-- 漂浮文字反饋效果位置 -->
+            <div id="effectContainer" class="absolute inset-0 pointer-events-none flex items-center justify-center z-40"></div>
+        </div>
+
+        <!-- 下方按鈕區：換裝、家園、陪伴 -->
+        <div class="flex justify-between items-center px-2 pb-2">
+            <!-- 換裝按鈕 -->
+            <button onclick="toggleMenu('dressMenu')" class="flex flex-col items-center focus:outline-none group">
+                <div class="w-100 h-100 flex items-center justify-center group-active:scale-95 transition-transform relative">
+                    <img src="img/btn_dress.png" onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');" class="w-100 h-100 object-contain z-10">
+                    <span class="text-3xl hidden">👕</span>
+                </div>
+            </button>
+
+            <!-- 家園按鈕 -->
+            <button onclick="toggleMenu('homeMenu')" class="flex flex-col items-center focus:outline-none group">
+                <div class="w-100 h-100 flex items-center justify-center group-active:scale-95 transition-transform relative">
+                    <img src="img/btn_home.png" onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');" class="w-100 h-100 object-contain z-10">
+                    <span class="text-3xl hidden">🏡</span>
+                </div>
+            </button>
+
+            <!-- 陪伴按鈕（改為開啟/關閉主畫面的猜拳控制板） -->
+            <button onclick="toggleRPSPanel()" class="flex flex-col items-center focus:outline-none group">
+                <div class="w-100 h-100 flex items-center justify-center group-active:scale-95 transition-transform relative">
+                    <img src="img/btn_pat.png" onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');" class="w-100 h-100 object-contain z-10">
+                    <span class="text-3xl hidden">✌️</span>
+                </div>
+            </button>
+        </div>
+
+        <!-- ==================== 子選單彈窗（品種、換裝、家園） ==================== -->
+        
+        <!-- 品種選擇選單 -->
+        <div id="breedMenu" class="hidden absolute inset-x-4 bottom-24 bg-white/95 backdrop-blur-md rounded-2xl p-4 shadow-xl border border-gray-200 z-20">
+            <h3 class="text-sm font-bold text-gray-700 mb-3 flex justify-between"><span>選擇品種</span><button onclick="closeAllMenus()" class="text-gray-400">✕</button></h3>
+            <div class="grid grid-cols-3 gap-2">
+                <button onclick="changeBreed('小俗')" class="p-2 border border-gray-100 rounded-xl hover:bg-sky-50 flex flex-col items-center justify-center text-xs font-bold text-gray-600 gap-1">
+                    <img src="img/stone_xiaosu.png" onerror="this.style.display='none'" class="w-10 h-10 object-contain">
+                    <span>小俗</span>
+                </button>
+                <button onclick="changeBreed('小投')" class="p-2 border border-gray-100 rounded-xl hover:bg-sky-50 flex flex-col items-center justify-center text-xs font-bold text-gray-600 gap-1">
+                    <img src="img/stone_xiaotou.png" onerror="this.style.display='none'" class="w-10 h-10 object-contain">
+                    <span>小投</span>
+                </button>
+                <button onclick="changeBreed('小志')" class="p-2 border border-gray-100 rounded-xl hover:bg-sky-50 flex flex-col items-center justify-center text-xs font-bold text-gray-600 gap-1">
+                    <img src="img/stone_xiaozhi.png" onerror="this.style.display='none'" class="w-10 h-10 object-contain">
+                    <span>小志</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- 換裝選單（改為由 JS 動態控制解鎖網格） -->
+        <div id="dressMenu" class="hidden absolute inset-x-4 bottom-24 bg-white/95 backdrop-blur-md rounded-2xl p-4 shadow-xl border border-gray-200 z-20">
+            <h3 class="text-sm font-bold text-gray-700 mb-3 flex justify-between"><span>更換裝飾</span><button onclick="closeAllMenus()" class="text-gray-400">✕</button></h3>
+            <div id="dressMenuGrid" class="grid grid-cols-3 gap-2">
+                <!-- 由 JavaScript 動態生成服飾按鈕 -->
+            </div>
+        </div>
+
+        <!-- 家園背景選單 -->
+        <div id="homeMenu" class="hidden absolute inset-x-4 bottom-24 bg-white/95 backdrop-blur-md rounded-2xl p-4 shadow-xl border border-gray-200 z-20">
+            <h3 class="text-sm font-bold text-gray-700 mb-3 flex justify-between"><span>更換背景</span><button onclick="closeAllMenus()" class="text-gray-400">✕</button></h3>
+            <div class="grid grid-cols-3 gap-2">
+                <button onclick="changeBackground('default')" class="p-2 border border-gray-200 rounded-xl bg-gradient-to-b from-sky-200 to-green-100 text-xs font-bold text-gray-600 h-12 flex items-center justify-center shadow-xs">湛藍天空</button>
+                <button onclick="changeBackground('night')" class="p-2 border border-gray-200 rounded-xl bg-gradient-to-b from-indigo-900 to-slate-800 text-xs font-bold text-white h-12 flex items-center justify-center shadow-xs">寧靜夜晚</button>
+                <button onclick="changeBackground('forest')" class="p-2 border border-gray-200 rounded-xl bg-gradient-to-b from-green-300 to-emerald-100 text-xs font-bold text-gray-600 h-12 flex items-center justify-center shadow-xs">森林小徑</button>
+                <button onclick="changeBackground('sea')" class="p-2 border border-gray-200 rounded-xl bg-gradient-to-b from-blue-300 to-cyan-100 text-xs font-bold text-gray-600 h-12 flex items-center justify-center shadow-xs">海上巡航</button>
+                <button onclick="changeBackground('cake')" class="p-2 border border-gray-200 rounded-xl bg-gradient-to-b from-yellow-100 to-orange-100 text-xs font-bold text-gray-600 h-12 flex items-center justify-center shadow-xs">甜點餐桌</button>
+                <button onclick="changeBackground('room')" class="p-2 border border-gray-200 rounded-xl bg-gradient-to-b from-pink-300 to-rose-100 text-xs font-bold text-gray-600 h-12 flex items-center justify-center shadow-xs">小熊房間</button>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- ==================== 核心遊戲邏輯 ==================== -->
+    <script>
+        // ==========================================
+        // 【微調服飾配件的顯示位置與縮放比例】
+        // 你可以直接在下方對每一種服飾配件進行「上下高度 (top) Foro」、「置中偏移 (left)」與「縮放大小 (scale)」的設定。
+        // 當切換配件時，無論是 PNG 圖片還是備用 Emoji，都會完全套用這組設定，絕對對得齊！
+        // ==========================================
+        const accessoryOffsets = {
+            'none': { top: '0px', left: '50%', scale: '1' },
+            '😇': { top: '-5px', left: '50%', scale: '3.4' },
+            '🧢': { top: '40px', left: '40%', scale: '3.4' },
+            '⭐': { top: '32px', left: '33%', scale: '3.4' },
+            '😈': { top: '20px', left: '50%', scale: '3.4' },
+            '🍥': { top: '32px', left: '33%', scale: '3.4' },
+            '🌼': { top: '32px', left: '50%', scale: '3.4' },
+            '🐟': { top: '-5px', left: '40%', scale: '3.4' },
+            '🎀': { top: '30px', left: '30%', scale: '3.4' },
+            '🍒': { top: '-5px', left: '50%', scale: '3.4' },
+            '🌿': { top: '15px', left: '50%', scale: '3.4' },
+            '🚢': { top: '15px', left: '50%', scale: '3.4' },
+        };
+
+        // 品種圖片映射對應表
+        const breedImages = {
+            '小俗': 'img/stone_xiaosu.png',
+            '小投': 'img/stone_xiaotou.png',
+            '小志': 'img/stone_xiaozhi.png'
+        };
+
+        // 配件圖片映射對應表
+        const accImages = {
+            'none': '',
+            '😇': 'img/acc_halo.png',
+            '🧢': 'img/acc_hat.png',
+            '⭐': 'img/acc_star.png',
+            '😈': 'img/acc_horn.png',
+            '🍥': 'img/acc_florrow.png',
+            '🌼': 'img/acc_flor.png',
+            '🐟': 'img/acc_fish.png',
+            '🎀': 'img/acc_cravat.png',
+            '🍒': 'img/acc_cherry.png',
+            '🌿': 'img/acc_cao.png',
+            '🚢': 'img/acc_ship.png'
+        };
+
+        // 配件中文名稱對應表 (用於動態渲染與提示)
+        const accNames = {
+            '😇': '光環', '🧢': '小智帽', '⭐': '星星', '😈': '惡魔角', '🍥': '魚板',
+            '🌼': '花花', '🐟': '死魚', '🎀': '領結', '🍒': '櫻桃', '🌿': '小草', '🚢': '小船'
+        };
+
+        // 按順序解鎖的服飾清單
+        const accessoryUnlockList = ['😇', '🧢', '⭐', '😈', '🍥', '🌼', '🐟', '🎀', '🍒', '🌿', '🚢'];
+
+        // 石頭猜拳圖片路徑設定對應表 (供未來更換自訂圖片使用)
+        const rpsImages = {
+            '✊': 'img/rps_rock.png',
+            '✌️': 'img/rps_scissors.png',
+            '✋': 'img/rps_paper.png'
+        };
+
+        // 預設遊戲資料狀態
+        let gameState = {
+            breed: '小俗',
+            hunger: 80,
+            thirst: 70,
+            accessory: 'none',
+            background: 'default',
+            unlockedAccessories: [] // 儲存已解鎖的服飾
+        };
+
+        // 猜拳小遊戲專屬狀態 (三戰兩勝)
+        let rpsState = {
+            playerScore: 0,
+            stoneScore: 0,
+            active: true
+        };
+
+        // 背景圖片快取鎖定：記錄當前已經顯示的背景樣式，避免無謂重複更新與閃爍
+        let currentBgStyle = '';
+
+        // 從 LocalStorage 載入資料
+        function loadGame() {
+            const savedData = localStorage.getItem('stonePetGameState');
+            if (savedData) {
+                try {
+                    gameState = JSON.parse(savedData);
+                    // 確保解鎖相容性欄位存在
+                    if (!gameState.unlockedAccessories) {
+                        gameState.unlockedAccessories = [];
+                    }
+                } catch (e) {
+                    console.error("讀取存檔失敗，使用全新進度", e);
+                }
+            }
+            updateUI();
+        }
+
+        // 儲存資料到 LocalStorage
+        function saveGame() {
+            localStorage.setItem('stonePetGameState', JSON.stringify(gameState));
+        }
+
+        // 更新畫面所有視覺狀態
+        function updateUI() {
+            // 判斷是否離家出走
+            const isRunaway = (gameState.hunger === 0 && gameState.thirst === 0);
+            const runawayOverlay = document.getElementById('runawayOverlay');
+            const stoneContainer = document.getElementById('stoneContainer');
+
+            if (isRunaway) {
+                if (runawayOverlay) runawayOverlay.classList.remove('hidden');
+                if (stoneContainer) stoneContainer.classList.add('hidden');
+            } else {
+                if (runawayOverlay) runawayOverlay.classList.add('hidden');
+                if (stoneContainer) stoneContainer.classList.remove('hidden');
+            }
+
+            // 1. 更新數值顯示
+            document.getElementById('hungerDisplay').innerText = gameState.hunger;
+            document.getElementById('thirstDisplay').innerText = gameState.thirst;
+            document.getElementById('stoneName').innerText = gameState.breed;
+
+            // 如果已經離家出走，就不必更新後面石頭外觀
+            if (isRunaway) {
+                checkFullStatus();
+                return;
+            }
+
+            // 2. 更新石頭外觀圖片與備用 CSS 方案
+            const stoneImg = document.getElementById('stoneImage');
+            const stoneFallback = document.getElementById('stoneFallback');
+            const eyes = document.getElementById('eyes');
+
+            // 【防重載保護】：只有當目標路徑與目前不同時才寫入 src，避免每次點擊都被強制中斷 CSS 動畫
+            const nextStoneSrc = breedImages[gameState.breed] || 'img/stone_xiaosu.png';
+            if (stoneImg && !stoneImg.src.endsWith(nextStoneSrc)) {
+                stoneImg.src = nextStoneSrc;
+            }
+
+            // 【安全保護機制】：只有當備用石頭 DOM 存在時，才進行類別更換
+            if (stoneFallback) {
+                if (gameState.breed === '小俗') {
+                    stoneFallback.className = "w-32 h-24 bg-stone-400 rounded-[50%_45%_40%_50%] border-4 border-stone-500 shadow-md flex items-center justify-center relative transition-all duration-300";
+                    if (eyes) {
+                        eyes.innerHTML = `
+                            <div class="w-5 h-5 bg-white rounded-full flex items-center justify-center border border-black"><div class="w-2 h-2 bg-black rounded-full"></div></div>
+                            <div class="w-5 h-5 bg-white rounded-full flex items-center justify-center border border-black"><div class="w-2 h-2 bg-black rounded-full"></div></div>
+                        `;
+                    }
+                } else if (gameState.breed === '小投') {
+                    stoneFallback.className = "w-32 h-26 bg-slate-400 rounded-[20px_30px_20px_25px] border-4 border-slate-500 shadow-md flex items-center justify-center relative transition-all duration-300";
+                    if (eyes) {
+                        eyes.innerHTML = `
+                            <div class="w-2 h-2 bg-black rounded-full mx-3"></div>
+                            <div class="w-2 h-2 bg-black rounded-full mx-3"></div>
+                        `;
+                    }
+                } else if (gameState.breed === '小志') {
+                    stoneFallback.className = "w-28 h-28 bg-zinc-400 rounded-[40%_60%_30%_70%] border-4 border-zinc-500 shadow-md flex flex-col items-center justify-center relative transition-all duration-300";
+                    if (eyes) {
+                        eyes.innerHTML = `
+                            <div class="flex space-x-4 mb-1">
+                                <div class="w-4 h-4 bg-white rounded-full border-2 border-black flex items-center justify-center"><div class="w-1.5 h-1.5 bg-black rounded-full"></div></div>
+                                <div class="w-4 h-4 bg-white rounded-full border-2 border-black flex items-center justify-center"><div class="w-1.5 h-1.5 bg-black rounded-full"></div></div>
+                            </div>
+                            <div class="text-xs font-bold text-zinc-600 -mt-1">w</div>
+                        `;
+                    }
+                }
+            }
+
+            // 3. 更新裝飾品 (含圖片、備用 Emoji、高精度微調)
+            const slot = document.getElementById('accessorySlot');
+            const accImage = document.getElementById('accessoryImage');
+            const accFallback = document.getElementById('accessoryFallback');
+
+            if (gameState.accessory !== 'none') {
+                const offset = accessoryOffsets[gameState.accessory] || { top: '0px', left: '50%', scale: '1' };
+                
+                if (slot) {
+                    // 套用自訂的高度與置中位置
+                    slot.style.top = offset.top;
+                    slot.style.left = offset.left;
+                    // 同步套用對應配件的縮放比例，並且把 scale-0 去除
+                    slot.style.transform = `translate(-50%, 0) scale(${offset.scale})`;
+                    slot.classList.remove('scale-0');
+                }
+                
+                if (accFallback) {
+                    accFallback.innerText = gameState.accessory; // 完美更新備用 Emoji 文字
+                }
+                
+                if (accImage) {
+                    const nextAccSrc = accImages[gameState.accessory];
+                    if (!accImage.src.endsWith(nextAccSrc)) {
+                        accImage.src = nextAccSrc;
+                    }
+                }
+            } else {
+                if (slot) {
+                    slot.classList.add('scale-0');
+                    slot.style.transform = 'translate(-50%, 0) scale(0)';
+                }
+            }
+
+            // 4. 更新家園背景 (僅載入玩家的自訂背景圖片，無任何預設漸層/固體 fallback 顏色，並保證中間外框消失)
+            const bgContainer = document.getElementById('gameBackground');
+            const bgLayer = document.getElementById('bgImageLayer');
+
+            // 智慧防閃爍鎖：只有在背景種類真的發生改變時，才進行切換與非同步載入
+            if (currentBgStyle !== gameState.background) {
+                currentBgStyle = gameState.background;
+
+                let bgUrl = '';
+                // 基礎結構 Class：徹底且乾淨地移成了中間外框 border 與 內陰影 shadow-inner
+                let baseClass = "flex-1 my-4 rounded-2xl bg-transparent relative flex flex-col items-center justify-center overflow-hidden transition-all duration-500";
+
+                bgContainer.className = baseClass;
+
+                if (gameState.background === 'default') {
+                    bgUrl = "img/bg_default.png";
+                } else if (gameState.background === 'forest') {
+                    bgUrl = "img/bg_forest.png";
+                } else if (gameState.background === 'night') {
+                    bgUrl = "img/bg_night.png";
+                } else if (gameState.background === 'sea') {
+                    bgUrl = "img/bg_sea.png";
+                } else if (gameState.background === 'cake') {
+                    bgUrl = "img/bg_cake.png";
+                } else if (gameState.background === 'room') {
+                    bgUrl = "img/bg_room.png";
+                }
+
+                if (bgUrl) {
+                    const imgTester = new Image();
+                    imgTester.src = bgUrl;
+                    imgTester.onload = () => {
+                        // 先將背景圖層淡出 (配合 CSS transition)
+                        bgLayer.style.opacity = '0';
+                        setTimeout(() => {
+                            // 在透明狀態下無感換掉圖源
+                            bgLayer.style.backgroundImage = `url('${bgUrl}')`;
+                            // 優雅地淡入新圖片
+                            bgLayer.style.opacity = '1';
+                        }, 150);
+                    };
+                    imgTester.onerror = () => {
+                        // 若圖片不存在，背景層直接淡出，不顯示任何顏色
+                        bgLayer.style.opacity = '0';
+                        bgLayer.style.backgroundImage = 'none';
+                    };
+                } else {
+                    bgLayer.style.opacity = '0';
+                    bgLayer.style.backgroundImage = 'none';
+                }
+            }
+
+            // 5. 動態生成/更新服飾選單的解鎖狀態
+            updateDressMenuGrid();
+
+            // 6. 順便更新讚狀態
+            checkFullStatus();
+        }
+
+        // 動態生成服飾按鈕並處理鎖定機制
+        function updateDressMenuGrid() {
+            const grid = document.getElementById('dressMenuGrid');
+            if (!grid) return;
+
+            let html = '';
+            // 脫衣服選項
+            html += `<button onclick="changeAccessory('none')" class="p-2 border border-gray-100 rounded-xl hover:bg-sky-50 text-xs font-bold text-gray-600 h-16 flex items-center justify-center">脫衣服</button>`;
+
+            // 遍歷所有需要解鎖的配件
+            accessoryUnlockList.forEach(item => {
+                const isUnlocked = gameState.unlockedAccessories.includes(item);
+                const name = accNames[item] || '裝飾';
+                const imgSrc = accImages[item];
+
+                if (isUnlocked) {
+                    // 已解鎖按鈕
+                    html += `
+                        <button onclick="changeAccessory('${item}')" class="p-2 border border-gray-100 rounded-xl hover:bg-sky-50 flex flex-col items-center justify-center gap-1 transition-all h-16">
+                            <img src="${imgSrc}" onerror="this.style.display='none'" class="w-7 h-7 object-contain">
+                            <span class="text-[11px] text-gray-600 font-bold">${name}</span>
+                        </button>
+                    `;
+                } else {
+                    // 鎖定狀態按鈕
+                    html += `
+                        <button onclick="createFloatingEffect('🔒 贏得猜拳小遊戲依序解鎖！')" class="p-2 border border-gray-200 bg-gray-50/50 rounded-xl flex flex-col items-center justify-center gap-1 opacity-50 cursor-not-allowed h-16">
+                            <span class="text-sm">🔒</span>
+                            <span class="text-[10px] text-gray-400 font-bold">${name}</span>
+                        </button>
+                    `;
+                }
+            });
+
+            grid.innerHTML = html;
+        }
+
+        // 檢查是否雙 100% 滿分狀態並顯示/隱藏讚的手勢
+        function checkFullStatus() {
+            const likeSlot = document.getElementById('likeSlot');
+            if (gameState.hunger === 100 && gameState.thirst === 100) {
+                likeSlot.classList.remove('hidden');
+            } else {
+                likeSlot.classList.add('hidden');
+            }
+        }
+
+        // 餵食與飲水之掉落/滴落物理動畫邏輯
+        function triggerDropAnimation(type) {
+            const bgContainer = document.getElementById('gameBackground');
+            const dropEl = document.createElement('div');
+            dropEl.className = "absolute z-30 pointer-events-none transition-all duration-700 ease-in";
+            dropEl.style.width = "64px";
+            dropEl.style.height = "64px";
+            dropEl.style.top = "-70px"; // 初始於畫面頂部之外
+            dropEl.style.left = "50%";
+            dropEl.style.transform = "translateX(-50%)";
+
+            if (type === 'food') {
+                dropEl.innerHTML = `
+                    <img src="img/feed_food.png" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';" class="w-full h-full object-contain">
+                    <span class="text-5xl text-center block" style="display: none;">🍖</span>
+                `;
+            } else if (type === 'water') {
+                dropEl.innerHTML = `
+                    <img src="img/water_drop.png" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';" class="w-full h-full object-contain">
+                    <span class="text-5xl text-center block" style="display: none;">💧</span>
+                `;
+            }
+
+            bgContainer.appendChild(dropEl);
+
+            // 強制重繪
+            void dropEl.offsetWidth;
+
+            // 墜落至石頭上方
+            if (type === 'food') {
+                // 食物掉在石頭正前方地面
+                dropEl.style.top = "62%";
+            } else {
+                // 水滴剛好落在石頭頭頂
+                dropEl.style.top = "42%";
+            }
+
+            // 到達目的地的後續反應
+            setTimeout(() => {
+                // 觸發石頭碰撞放大回彈
+                const stoneImg = document.getElementById('stoneImage');
+                const stoneFallback = document.getElementById('stoneFallback');
+                
+                if (stoneImg) stoneImg.classList.add('animate-pop-active');
+                if (stoneFallback) stoneFallback.classList.add('animate-pop-active');
+
+                // 移除石頭身上的動畫 class
+                setTimeout(() => {
+                    if (stoneImg) stoneImg.classList.remove('animate-pop-active');
+                    if (stoneFallback) stoneFallback.classList.remove('animate-pop-active');
+                }, 300);
+
+                // 道具淡出並消失
+                dropEl.style.transition = "all 0.3s ease-out";
+                dropEl.style.opacity = "0";
+                dropEl.style.transform = "translateX(-50%) scale(0.5)";
+                setTimeout(() => {
+                    dropEl.remove();
+                }, 300);
+
+            }, 700);
+        }
+
+        // 摸摸手觸摸特效動畫邏輯
+        function triggerPetHand(clientX, clientY) {
+            const bgContainer = document.getElementById('gameBackground');
+            const rect = bgContainer.getBoundingClientRect();
+            
+            // 建立摸摸手元素
+            const hand = document.createElement('div');
+            hand.className = "absolute z-30 pointer-events-none transition-all duration-300 ease-out";
+            hand.style.width = "72px";
+            hand.style.height = "72px";
+            
+            // 計算相對於中央飼養畫面內部的 X、Y 座標
+            let x = clientX - rect.left;
+            let y = clientY - rect.top;
+            
+            // 初始化手的位置在點擊座標
+            hand.style.left = `${x - 36}px`;
+            hand.style.top = `${y - 48}px`;
+            hand.style.transform = "scale(0.6) rotate(-15deg)";
+            hand.style.opacity = "0";
+
+            hand.innerHTML = `
+                <img src="img/hand_drag.png" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';" class="w-full h-full object-contain">
+                <span class="text-5xl text-center block" style="display: none;">👋</span>
+            `;
+            bgContainer.appendChild(hand);
+
+            // 啟動淡入與摩擦撫摸動效
+            requestAnimationFrame(() => {
+                hand.style.opacity = "1";
+                hand.style.transform = "scale(1.1) rotate(5deg)";
+            });
+
+            // 橫向來回摩擦，模擬舒服的摸摸
+            setTimeout(() => {
+                hand.style.transform = "scale(1.1) translateX(-18px) rotate(-10deg)";
+            }, 180);
+
+            setTimeout(() => {
+                hand.style.transform = "scale(1.1) translateX(18px) rotate(10deg)";
+            }, 360);
+
+            // 撫摸結束淡出移除
+            setTimeout(() => {
+                hand.style.transform = "scale(0.8) translateX(0px) rotate(0deg)";
+                hand.style.opacity = "0";
+            }, 550);
+
+            setTimeout(() => {
+                hand.remove();
+            }, 850);
+        }
+
+        // 猜拳小遊戲：開啟/關閉主畫面的控制面板
+        function toggleRPSPanel() {
+            if (gameState.hunger === 0 && gameState.thirst === 0) {
+                createFloatingEffect("石頭已經不留情面地走掉了 😢");
+                return;
+            }
+            const panel = document.getElementById('mainPlayRpsPanel');
+            if (panel) {
+                if (panel.classList.contains('hidden')) {
+                    panel.classList.remove('hidden');
+                    resetRPS();
+                } else {
+                    panel.classList.add('hidden');
+                    // 關閉時也隱藏石頭出拳的手勢
+                    const rpsChoiceSlot = document.getElementById('rpsChoiceSlot');
+                    if (rpsChoiceSlot) rpsChoiceSlot.classList.add('hidden');
+                }
+            }
+        }
+
+        // 猜拳小遊戲：重設狀態
+        function resetRPS() {
+            rpsState.playerScore = 0;
+            rpsState.stoneScore = 0;
+            rpsState.active = true;
+            document.getElementById('rpsPlayerScore').innerText = '0';
+            document.getElementById('rpsStoneScore').innerText = '0';
+            document.getElementById('rpsStatus').innerText = '三戰兩勝！請出拳';
+            document.getElementById('rpsChoices').classList.remove('hidden');
+            document.getElementById('rpsResultArea').classList.add('hidden');
+            
+            // 隱藏石頭的出拳
+            const rpsChoiceSlot = document.getElementById('rpsChoiceSlot');
+            if (rpsChoiceSlot) rpsChoiceSlot.classList.add('hidden');
+        }
+
+        // 猜拳小遊戲：出拳判定邏輯（新增解鎖服飾機制）
+        function playRPS(playerChoice) {
+            if (!rpsState.active) return;
+
+            const choices = ['✊', '✌️', '✋'];
+            // 石頭隨機出拳
+            const stoneChoice = choices[Math.floor(Math.random() * choices.length)];
+
+            // 石頭右邊顯示出拳結果
+            const rpsChoiceSlot = document.getElementById('rpsChoiceSlot');
+            const rpsChoiceImage = document.getElementById('rpsChoiceImage');
+            const rpsChoiceFallback = document.getElementById('rpsChoiceFallback');
+
+            if (rpsChoiceSlot) {
+                rpsChoiceSlot.classList.remove('hidden');
+                if (rpsChoiceFallback) {
+                    rpsChoiceFallback.innerText = stoneChoice;
+                }
+                if (rpsChoiceImage) {
+                    rpsChoiceImage.src = rpsImages[stoneChoice] || '';
+                }
+            }
+
+            // 觸發石頭原地碰撞放大動畫
+            const stoneImg = document.getElementById('stoneImage');
+            const stoneFallback = document.getElementById('stoneFallback');
+            
+            if (stoneImg) stoneImg.classList.remove('animate-pop-active');
+            if (stoneFallback) stoneFallback.classList.remove('animate-pop-active');
+            if (stoneImg) void stoneImg.offsetWidth;
+            if (stoneFallback) void stoneFallback.offsetWidth;
+            if (stoneImg) stoneImg.classList.add('animate-pop-active');
+            if (stoneFallback) stoneFallback.classList.add('animate-pop-active');
+
+            let roundResult = '';
+            if (playerChoice === stoneChoice) {
+                roundResult = `平手！出 ${playerChoice} 🤝`;
+            } else if (
+                (playerChoice === '✊' && stoneChoice === '✌️') ||
+                (playerChoice === '✌️' && stoneChoice === '✋') ||
+                (playerChoice === '✋' && stoneChoice === '✊')
+            ) {
+                rpsState.playerScore++;
+                roundResult = `贏！你出 ${playerChoice} 擊敗 ${stoneChoice} 🎉`;
+            } else {
+                rpsState.stoneScore++;
+                roundResult = `輸！石頭出 ${stoneChoice} 擊敗 ${playerChoice} 🤪`;
+            }
+
+            // 更新分數與狀態
+            document.getElementById('rpsPlayerScore').innerText = rpsState.playerScore;
+            document.getElementById('rpsStoneScore').innerText = rpsState.stoneScore;
+            document.getElementById('rpsStatus').innerText = roundResult;
+
+            // 三戰兩勝判定 (先得兩分者獲勝)
+            if (rpsState.playerScore === 2) {
+                rpsState.active = false;
+                document.getElementById('rpsChoices').classList.add('hidden');
+                document.getElementById('rpsResultArea').classList.remove('hidden');
+
+                // 【核心新增解鎖邏輯】：依序尋找下一個未解鎖的服飾
+                const nextUnlockItem = accessoryUnlockList.find(item => !gameState.unlockedAccessories.includes(item));
+                
+                if (nextUnlockItem) {
+                    gameState.unlockedAccessories.push(nextUnlockItem);
+                    const unlockName = accNames[nextUnlockItem] || '新服飾';
+                    document.getElementById('rpsFinalWording').innerText = `🏆 獲勝！解鎖新服飾：${unlockName}`;
+                    document.getElementById('rpsFinalWording').className = "text-xs font-black text-green-600 animate-pulse";
+                    createFloatingEffect(`🎉 解鎖服飾: ${unlockName}!`);
+                } else {
+                    document.getElementById('rpsFinalWording').innerText = "🏆 獲勝！服飾已全部解鎖！";
+                    document.getElementById('rpsFinalWording').className = "text-xs font-black text-sky-600";
+                }
+
+                // 基礎數值小獎勵
+                gameState.hunger = Math.min(100, gameState.hunger + 5);
+                gameState.thirst = Math.min(100, gameState.thirst + 5);
+                saveGame();
+                updateUI();
+            } else if (rpsState.stoneScore === 2) {
+                rpsState.active = false;
+                document.getElementById('rpsChoices').classList.add('hidden');
+                document.getElementById('rpsResultArea').classList.remove('hidden');
+                document.getElementById('rpsFinalWording').innerText = "🤪 落敗！石頭超強硬！";
+                document.getElementById('rpsFinalWording').className = "text-xs font-black text-red-500";
+            }
+        }
+
+        // ==================== 處理玩家點擊互動 ====================
+        function handleInteraction(type, event) {
+            // 離家出走時，阻擋所有互動
+            if (gameState.hunger === 0 && gameState.thirst === 0) {
+                createFloatingEffect("石頭已經不留情面地走掉了 😢");
+                return;
+            }
+
+            let floatingText = "";
+            const stoneImg = document.getElementById('stoneImage');
+            const stoneFallback = document.getElementById('stoneFallback');
+
+            // 觸發石頭原地碰撞(放大)回彈動畫的內部輔助函式
+            function triggerStoneBounce() {
+                if (stoneImg) stoneImg.classList.remove('animate-pop-active');
+                if (stoneFallback) stoneFallback.classList.remove('animate-pop-active');
+                
+                if (stoneImg) void stoneImg.offsetWidth;
+                if (stoneFallback) void stoneFallback.offsetWidth;
+                
+                if (stoneImg) stoneImg.classList.add('animate-pop-active');
+                if (stoneFallback) stoneFallback.classList.add('animate-pop-active');
+                
+                if (stoneImg) {
+                    stoneImg.addEventListener('animationend', () => {
+                        stoneImg.classList.remove('animate-pop-active');
+                    }, { once: true });
+                }
+                if (stoneFallback) {
+                    stoneFallback.addEventListener('animationend', () => {
+                        stoneFallback.className = stoneFallback.className.replace(' animate-pop-active', '');
+                    }, { once: true });
+                }
+            }
+            
+            if (type === 'feed') {
+                if (gameState.hunger >= 100) {
+                    floatingText = "太飽了！";
+                } else {
+                    gameState.hunger = Math.min(100, gameState.hunger + 10);
+                    floatingText = "🍖 飽食度 +10";
+                    // 觸發實體道具掉落物理動畫
+                    triggerDropAnimation('food');
+                }
+            } else if (type === 'water') {
+                if (gameState.thirst >= 100) {
+                    floatingText = "不渴了！";
+                } else {
+                    gameState.thirst = Math.min(100, gameState.thirst + 10);
+                    floatingText = "💧 口渴度 +10";
+                    // 觸發實體道具滴落物理動畫
+                    triggerDropAnimation('water');
+                }
+            } else if (type === 'pat') {
+                // 點擊螢幕上的石頭：觸發陪伴中與 1.1倍原地放大縮小的「純硬質碰撞」回彈
+                floatingText = "❤️ 陪伴中...";
+                triggerStoneBounce();
+                
+                // 實體摸摸手動畫
+                if (event) {
+                    triggerPetHand(event.clientX, event.clientY);
+                } else {
+                    // 若沒有事件座標(例如鍵盤操作或預設觸發)，抓取石頭中心點座標
+                    const stoneContainer = document.getElementById('stoneContainer');
+                    const rect = stoneContainer.getBoundingClientRect();
+                    triggerPetHand(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                }
+            }
+
+            createFloatingEffect(floatingText);
+            saveGame();
+            updateUI();
+        }
+
+        // 切換品種
+        function changeBreed(name) {
+            // 如果當前是離家出走狀態，重設健康值
+            if (gameState.hunger === 0 && gameState.thirst === 0) {
+                gameState.hunger = 80;
+                gameState.thirst = 70;
+            }
+            gameState.breed = name;
+            createFloatingEffect(`切換為 ${name}!`);
+            closeAllMenus();
+            saveGame();
+            updateUI();
+        }
+
+        // 換裝
+        function changeAccessory(item) {
+            gameState.accessory = item;
+            createFloatingEffect(item === 'none' ? "脫下裝飾" : "穿戴成功！");
+            closeAllMenus();
+            saveGame();
+            updateUI();
+        }
+
+        // 換背景
+        function changeBackground(bgStyle) {
+            gameState.background = bgStyle;
+            closeAllMenus();
+            saveGame();
+            updateUI();
+        }
+
+        // 產生畫面上飄出的文字特效
+        function createFloatingEffect(text) {
+            const container = document.getElementById('effectContainer');
+            const el = document.createElement('div');
+            el.className = "absolute text-xs font-black text-slate-700 bg-white/90 px-2 py-1 rounded-md shadow-md transition-all duration-1000 transform translate-y-0 opacity-100 pointer-events-none z-40";
+            el.innerText = text;
+            
+            // 隨機分配水平位置
+            el.style.left = `${Math.random() * 40 + 30}%`;
+            el.style.top = `40%`;
+            
+            container.appendChild(el);
+
+            setTimeout(() => {
+                el.style.transform = 'translateY(-60px)';
+                el.style.opacity = '0';
+            }, 50);
+
+            setTimeout(() => {
+                el.remove();
+            }, 1050);
+        }
+
+        // 彈窗菜單控制
+        function toggleMenu(menuId) {
+            // 離家出走時，只有品種選單可以打開，其他不予回應
+            if (gameState.hunger === 0 && gameState.thirst === 0 && menuId !== 'breedMenu') {
+                createFloatingEffect("請先重新領養石頭！");
+                return;
+            }
+
+            const menu = document.getElementById(menuId);
+            const isHidden = menu.classList.contains('hidden');
+            closeAllMenus();
+            if (isHidden) {
+                menu.classList.remove('hidden');
+            }
+        }
+
+        function closeAllMenus() {
+            document.getElementById('breedMenu').classList.add('hidden');
+            document.getElementById('dressMenu').classList.add('hidden');
+            document.getElementById('homeMenu').classList.add('hidden');
+        }
+
+        // 每 5 秒自然消耗一點飽食與口渴度
+        setInterval(() => {
+            gameState.hunger = Math.max(0, gameState.hunger - 1);
+            gameState.thirst = Math.max(0, gameState.thirst - 1);
+            saveGame();
+            updateUI();
+        }, 5000);
+
+        // ==================== CANVAS 開頭畫面邏輯與動畫系統 ====================
+        // ==================== CANVAS 開頭畫面邏輯與動畫系統 ====================
+        function initOpeningScreen() {
+            const canvas = document.getElementById('openingCanvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+
+            // 預加載標題圖片與三顆發光石頭資源（請將標題圖片命名為 title.png 放入 img 資料夾）
+            const imgTitle = new Image(); imgTitle.src = 'img/title.png';
+            const imgSu = new Image(); imgSu.src = breedImages['小俗'];
+            const imgTou = new Image(); imgTou.src = breedImages['小投'];
+            const imgZhi = new Image(); imgZhi.src = breedImages['小志'];
+
+            let isBouncing = false;
+            let bounceStart = 0;
+            const bounceDuration = 350; // 點擊後微微跳躍的持續時間（毫秒）
+            let animationFrameId;
+            let alreadyClicked = false;
+
+            function draw() {
+                // 1. 變更為白底至極淺灰漸層
+                const bgGrad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+                bgGrad.addColorStop(0, '#ffffff');
+                bgGrad.addColorStop(1, '#f1f5f9'); 
+                ctx.fillStyle = bgGrad;
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                // 2. 繪製標題（優先置入自訂圖片，若尚未圖片載入或破圖，則自動顯示備用文字標題）
+                const maxTitleWidth = 360; // 你可以在這裡自由調整標題圖片顯示的寬度
+                if (imgTitle.complete && imgTitle.naturalWidth !== 0) {
+                    const titleRatio = imgTitle.naturalHeight / imgTitle.naturalWidth;
+                    const drawTitleH = maxTitleWidth * titleRatio;
+                    ctx.drawImage(imgTitle, canvas.width / 2 - maxTitleWidth / 2, 180 - drawTitleH / 2, maxTitleWidth, drawTitleH);
+                } else {
+                    ctx.fillStyle = '#1e293b';
+                    ctx.font = '900 40px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('俗頭養成記', canvas.width / 2, 180);
+                }
+
+                // 提示文字呼吸燈效果
+                const alpha = 0.4 + Math.sin(Date.now() / 300) * 0.2;
+                ctx.fillStyle = `rgba(100, 116, 139, ${alpha})`;
+                ctx.font = 'bold 14px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('—— 點擊任意畫面開始遊戲 ——', canvas.width / 2, 250);
+
+                // 計算點擊時的微微跳動位移量
+                let bounceY = 0;
+                if (isBouncing) {
+                    const elapsed = Date.now() - bounceStart;
+                    if (elapsed < bounceDuration) {
+                        bounceY = Math.sin((elapsed / bounceDuration) * Math.PI) * -20;
+                    } else {
+                        isBouncing = false;
+                        const overlay = document.getElementById('openingScreen');
+                        overlay.style.opacity = '0';
+                        setTimeout(() => {
+                            overlay.style.display = 'none';
+                        }, 500);
+                        cancelAnimationFrame(animationFrameId);
+                        return;
+                    }
+                }
+
+                // 3. 繪製底部三顆發白光的石頭
+                const baseStoneY = 480;
+                const stoneSize = 110; // 石頭的最大容器邊界
+                const stoneData = [
+                    { img: imgSu, x: canvas.width / 2 - 130 },
+                    { img: imgTou, x: canvas.width / 2 },
+                    { img: imgZhi, x: canvas.width / 2 + 130 }
+                ];
+
+                const glowBlur = 25 + Math.sin(Date.now() / 180) * 8;
+
+                stoneData.forEach(stone => {
+                    ctx.save();
+                    ctx.shadowColor = 'rgba(255, 255, 255, 1.0)';
+                    ctx.shadowBlur = glowBlur;
+
+                    const finalY = baseStoneY + bounceY;
+
+                    if (stone.img.complete && stone.img.naturalWidth !== 0) {
+                        // 【等比例修正】：計算 object-contain 縮放比例，保證原圖 1:1 比例不變形
+                        const imgW = stone.img.naturalWidth;
+                        const imgH = stone.img.naturalHeight;
+                        const scale = Math.min(stoneSize / imgW, stoneSize / imgH);
+                        const drawW = imgW * scale;
+                        const drawH = imgH * scale;
+
+                        ctx.drawImage(stone.img, stone.x - drawW / 2, finalY - drawH / 2, drawW, drawH);
+                    } else {
+                        ctx.fillStyle = '#94a3b8';
+                        ctx.beginPath();
+                        ctx.arc(stone.x, finalY, stoneSize / 2.5, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                    ctx.restore();
+                });
+
+                animationFrameId = requestAnimationFrame(draw);
+            }
+
+            canvas.addEventListener('click', () => {
+                if (alreadyClicked) return;
+                alreadyClicked = true;
+                isBouncing = true;
+                bounceStart = Date.now();
+            });
+
+            draw();
+        }
+
+        // 初始化載入
+        window.onload = function() {
+            loadGame();
+            initOpeningScreen(); // 啟動新版白底 Canvas 開頭動畫
+        };
+    </script>
+</body>
+</html>
